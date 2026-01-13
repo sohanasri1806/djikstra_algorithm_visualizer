@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Dijkstra College Navigation Visualizer</title>
+
+<style>
+body{
+    margin:0;
+    font-family:"Segoe UI",sans-serif;
+    background:linear-gradient(135deg,#141e30,#243b55);
+    color:#fff;
+}
+.container{
+    max-width:1400px;
+    margin:auto;
+    padding:20px;
+}
+h1{text-align:center;margin-bottom:5px;}
+.subtitle{text-align:center;opacity:.85;}
+
+.controls{
+    display:flex;
+    justify-content:center;
+    gap:10px;
+    margin:15px 0;
+    flex-wrap:wrap;
+}
+select,button{
+    padding:8px 12px;
+    border-radius:6px;
+    border:none;
+    font-size:14px;
+}
+button{
+    background:#00e5ff;
+    font-weight:bold;
+    cursor:pointer;
+}
+button:hover{background:#1de9b6;}
+
+.main{
+    display:flex;
+    gap:20px;
+}
+
+.map{
+    flex:3;
+    position:relative;
+    background:#fff;
+    border-radius:12px;
+    height:460px;
+}
+
+.history{
+    flex:1;
+    background:#0d1b2a;
+    border-radius:12px;
+    padding:10px;
+    font-size:13px;
+    height:460px;
+    overflow-y:auto;
+}
+.history h3{
+    text-align:center;
+    margin-top:0;
+    border-bottom:1px solid #555;
+    padding-bottom:5px;
+}
+.history div{
+    margin-bottom:6px;
+    padding:4px;
+    background:#1b263b;
+    border-radius:4px;
+}
+
+.node{
+    position:absolute;
+    background:#1976d2;
+    color:white;
+    padding:6px 10px;
+    border-radius:16px;
+    font-size:12px;
+    z-index:2;
+    transition:.3s;
+}
+
+svg{position:absolute;width:100%;height:100%;}
+line{stroke:#b0bec5;stroke-width:3;transition:.3s;}
+line.active{stroke:#fbc02d;stroke-width:5;}
+line.final{stroke:#e53935;stroke-width:6;}
+text{fill:#000;font-size:12px;font-weight:bold;}
+
+.prompt{
+    margin-top:10px;
+    background:#000;
+    padding:12px;
+    border-radius:8px;
+    font-size:15px;
+    white-space:pre-line;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+<h1>College Navigation – Dijkstra Visualizer</h1>
+<p class="subtitle">Fixed Source | Random Weights | Detailed Path Explanation</p>
+
+<div class="controls">
+    <label>Destination:</label>
+    <select id="destination"></select>
+    <button onclick="generateRandomWeights()">Generate Random Weights</button>
+    <button onclick="startDijkstra()">Find Shortest Path</button>
+</div>
+
+<div class="main">
+<div class="map">
+    <!-- Nodes -->
+    <div class="node" id="Main Gate" style="top:210px;left:20px;">Main Gate</div>
+    <div class="node" id="Library" style="top:60px;left:240px;">Library</div>
+    <div class="node" id="Canteen" style="top:210px;left:240px;">Canteen</div>
+    <div class="node" id="Admin Block" style="top:360px;left:240px;">Admin</div>
+    <div class="node" id="CSE Block" style="top:120px;left:480px;">CSE Block</div>
+    <div class="node" id="Auditorium" style="top:360px;left:480px;">Auditorium</div>
+    <div class="node" id="Hostel" style="top:60px;left:720px;">Hostel</div>
+    <div class="node" id="Sports Complex" style="top:210px;left:720px;">Sports</div>
+    <div class="node" id="Medical Center" style="top:360px;left:720px;">Medical</div>
+    <div class="node" id="Parking" style="top:210px;left:950px;">Parking</div>
+
+    <svg id="edges"></svg>
+</div>
+
+<div class="history">
+    <h3>Decision History</h3>
+    <div id="history"></div>
+</div>
+</div>
+
+<div class="prompt" id="prompt">Ready</div>
+</div>
+
+<script>
+const sourceNode="Main Gate";
+
+const nodes=[
+ "Main Gate","Library","Canteen","Admin Block",
+ "CSE Block","Auditorium","Hostel",
+ "Sports Complex","Medical Center","Parking"
+];
+
+let graph={
+ "Main Gate":{"Library":300,"Canteen":200,"Admin Block":350},
+ "Library":{"CSE Block":250},
+ "Canteen":{"CSE Block":150},
+ "Admin Block":{"Auditorium":200},
+ "CSE Block":{"Hostel":200,"Sports Complex":180},
+ "Auditorium":{"Medical Center":220},
+ "Sports Complex":{"Parking":150},
+ "Hostel":{},
+ "Medical Center":{},
+ "Parking":{}
+};
+
+const edgePos={
+ "Main Gate-Library":[80,230,260,80],
+ "Main Gate-Canteen":[80,230,260,230],
+ "Main Gate-Admin Block":[80,230,260,380],
+ "Library-CSE Block":[260,80,500,140],
+ "Canteen-CSE Block":[260,230,500,140],
+ "Admin Block-Auditorium":[260,380,500,380],
+ "CSE Block-Hostel":[500,140,740,80],
+ "CSE Block-Sports Complex":[500,140,740,230],
+ "Auditorium-Medical Center":[500,380,740,380],
+ "Sports Complex-Parking":[740,230,970,230]
+};
+
+const COLORS={source:"#1976d2",neighbors:"#fbc02d",final:"#e53935"};
+
+function init(){
+ const d=document.getElementById("destination");
+ nodes.filter(n=>n!==sourceNode).forEach(n=>d.add(new Option(n,n)));
+ drawEdges();
+}
+init();
+
+function drawEdges(){
+ const svg=document.getElementById("edges");
+ svg.innerHTML="";
+ for(let u in graph){
+  for(let v in graph[u]){
+   const [x1,y1,x2,y2]=edgePos[`${u}-${v}`];
+   svg.innerHTML+=`
+    <line id="${u}-${v}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>
+    <text x="${(x1+x2)/2}" y="${(y1+y2)/2-5}">${graph[u][v]}</text>`;
+  }
+ }
+}
+
+function generateRandomWeights(){
+ for(let u in graph)
+  for(let v in graph[u])
+   graph[u][v]=Math.floor(Math.random()*200)+50;
+ drawEdges();
+ log("Random edge weights generated");
+}
+
+function log(msg){
+ const h=document.getElementById("history");
+ h.innerHTML+=`<div>${msg}</div>`;
+ h.scrollTop=h.scrollHeight;
+}
+
+function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
+
+async function startDijkstra(){
+ document.querySelectorAll(".node").forEach(n=>n.style.background=COLORS.source);
+ document.querySelectorAll("line").forEach(l=>l.className="");
+ document.getElementById("history").innerHTML="";
+ document.getElementById("prompt").innerText="";
+
+ const dest=document.getElementById("destination").value;
+ const dist={},prev={},visited=new Set();
+ nodes.forEach(n=>{dist[n]=Infinity;prev[n]=null});
+ dist[sourceNode]=0;
+
+ log(`Source fixed at ${sourceNode}`);
+
+ while(true){
+  let u=null,min=Infinity;
+  for(let n of nodes)
+   if(!visited.has(n)&&dist[n]<min){min=dist[n];u=n}
+  if(!u)break;
+
+  visited.add(u);
+  log(`Selected node with minimum distance: ${u}`);
+  await sleep(600);
+
+  for(let v in graph[u]){
+   document.getElementById(v).style.background=COLORS.neighbors;
+   document.getElementById(`${u}-${v}`)?.classList.add("active");
+   const alt=dist[u]+graph[u][v];
+   log(`Relax edge ${u} → ${v}, cost = ${alt}`);
+   if(alt<dist[v]){dist[v]=alt;prev[v]=u;}
+  }
+  await sleep(700);
+ }
+
+ let path=[],cur=dest;
+ while(cur){path.unshift(cur);cur=prev[cur];}
+
+ let details="",total=0;
+ for(let i=0;i<path.length-1;i++){
+  const w=graph[path[i]][path[i+1]];
+  details+=`${path[i]} → ${path[i+1]} (${w})\n`;
+  total+=w;
+  document.getElementById(`${path[i]}-${path[i+1]}`)?.classList.add("final");
+ }
+
+ document.getElementById("prompt").innerText=
+  `Shortest Path Found\n\n${details}\nTotal Distance = ${total} meters`;
+
+ log(`Final Path: ${path.join(" → ")}`);
+ log(`Total Distance: ${total}`);
+}
+</script>
+</body>
+</html>
